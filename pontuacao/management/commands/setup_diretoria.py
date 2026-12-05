@@ -34,6 +34,18 @@ class Command(BaseCommand):
         j_user.save()
         self.stdout.write(self.style.SUCCESS("Conta 'Jancira Dantas' (usuario: janciradantas) criada/atualizada com sucesso."))
 
+        # 3b. Gabriel
+        g_user = User.objects.filter(username__iexact='gabriel').first()
+        if not g_user:
+            g_user = User.objects.create(username='gabriel')
+        g_user.first_name = 'Gabriel'
+        g_user.is_staff = True
+        g_user.is_superuser = True
+        g_user.is_active = True
+        g_user.set_password('bibi05')
+        g_user.save()
+        self.stdout.write(self.style.SUCCESS(f"Conta 'Gabriel' (usuario: {g_user.username}) criada/atualizada com sucesso."))
+
         # 4. Garantir que a unidade 'Aspirantes' existe no banco
         unidade_asp, created_asp = Unidade.objects.get_or_create(nome='Aspirantes', defaults={'ativo': True})
         if created_asp:

@@ -1,6 +1,7 @@
 from django.shortcuts import render, redirect, get_object_or_404
-from django.db.models import Sum, Q
+from django.db.models import Sum, Q, Count
 from django.db.models.functions import Coalesce
+from django.views import View
 from django.views.generic import TemplateView, ListView, UpdateView, FormView
 from django.contrib.auth.views import LoginView, LogoutView
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
@@ -21,6 +22,17 @@ class DiretoriaRequiredMixin(UserPassesTestMixin):
         if not self.request.user.is_authenticated:
             return redirect('pontuacao:login')
         return HttpResponseForbidden("Acesso restrito à Diretoria do Clube.")
+
+
+class AdminPrincipalRequiredMixin(DiretoriaRequiredMixin):
+    """Garante que apenas a conta 'admin' acesse funcionalidades administrativas exclusivas."""
+    def test_func(self):
+        return self.request.user.is_authenticated and self.request.user.username.lower() == 'admin'
+
+    def handle_no_permission(self):
+        if not self.request.user.is_authenticated:
+            return redirect('pontuacao:login')
+        return HttpResponseForbidden("Ação restrita ao administrador.")
 
 
 # --- VIEWS PÚBLICAS E AUTENTICAÇÃO ---
@@ -417,4 +429,113 @@ class DiretoriaHistoricoGeralView(DiretoriaRequiredMixin, ListView):
         context['unidades'] = Unidade.objects.all()
         context['query_q'] = self.request.GET.get('q', '')
         context['unidade_sel'] = self.request.GET.get('unidade', '')
+
+        is_admin_principal = self.request.user.username.lower() == 'admin'
+        context['is_admin_principal'] = is_admin_principal
+        if is_admin_principal:
+            context['diretores_com_acoes'] = (
+                User.objects.filter(pontuacao__isnull=False)
+                .annotate(total_acoes=Count('pontuacao'))
+                .order_by('first_name', 'username')
+            )
+            context['total_registros_geral'] = Pontuacao.objects.count()
         return context
+
+
+class DiretoriaPunicaoRapidaView(DiretoriaRequiredMixin, TemplateView):
+    """
+    Tela ágil para aplicar punições rápidas pré-programadas removendo pontos sem burocracia.
+    """
+    template_name = 'diretoria/punicao_rapida.html'
+    MOTIVOS_PUNICAO = ['Desobediência', 'Chamar atenção', 'Palavrão', 'Recusa', 'Outro']
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['desbravadores'] = Desbravador.objects.filter(ativo=True).select_related('unidade').order_by('nome')
+        context['motivos_punicao'] = self.MOTIVOS_PUNICAO
+        context['ultimas_punicoes'] = (
+            Pontuacao.objects.filter(pontos__lt=0)
+            .select_related('desbravador', 'desbravador__unidade', 'criado_por')
+            .order_by('-data_hora', '-created_at')[:5]
+        )
+        return context
+
+    def post(self, request, *args, **kwargs):
+        desbravador_id = request.POST.get('desbravador_id', '').strip()
+        motivo_opcao = request.POST.get('motivo_opcao', '').strip()
+        qtd_raw = request.POST.get('quantidade', '1')
+
+        try:
+            qtd = int(qtd_raw)
+        except (ValueError, TypeError):
+            qtd = 0
+
+        if not desbravador_id or not desbravador_id.isdigit():
+            messages.error(request, "Selecione um desbravador válido.")
+            return self.get(request, *args, **kwargs)
+
+        desbravador = Desbravador.objects.filter(pk=int(desbravador_id), ativo=True).first()
+        if not desbravador:
+            messages.error(request, "Desbravador não encontrado ou inativo.")
+            return self.get(request, *args, **kwargs)
+
+        if motivo_opcao not in self.MOTIVOS_PUNICAO:
+            messages.error(request, "Selecione um motivo de punição válido.")
+            return self.get(request, *args, **kwargs)
+
+        if qtd <= 0:
+            messages.error(request, "A quantidade de pontos a remover deve ser pelo menos 1.")
+            return self.get(request, *args, **kwargs)
+
+        motivo_formatado = f"Punição: ({motivo_opcao})"
+        Pontuacao.objects.create(
+            desbravador=desbravador,
+            pontos=-abs(qtd),
+            motivo=motivo_formatado,
+            criado_por=request.user
+        )
+
+        messages.success(
+            request,
+            f"Punição aplicada: -{abs(qtd)} ponto(s) para {desbravador.nome} — {motivo_formatado}."
+        )
+        return redirect('pontuacao:diretoria_punicao_rapida')
+
+
+class DiretoriaCancelarAcoesDiretorView(AdminPrincipalRequiredMixin, View):
+    """
+    Permite apenas ao usuário 'admin' desfazer todas as ações (positivas e negativas)
+    de um diretor específico no histórico.
+    """
+    def post(self, request, *args, **kwargs):
+        diretor_id = request.POST.get('diretor_id', '').strip()
+        if not diretor_id or not diretor_id.isdigit():
+            messages.error(request, "Selecione um diretor válido para cancelar as ações.")
+            return redirect('pontuacao:diretoria_historico')
+
+        diretor = get_object_or_404(User, pk=int(diretor_id))
+        deleted_count, _ = Pontuacao.objects.filter(criado_por=diretor).delete()
+        nome_diretor = diretor.get_full_name() or diretor.username
+
+        messages.success(
+            request,
+            f"Todas as ações de {nome_diretor} foram desfeitas ({deleted_count} lançamento(s) removido(s))."
+        )
+        return redirect('pontuacao:diretoria_historico')
+
+
+class DiretoriaZerarTudoView(AdminPrincipalRequiredMixin, View):
+    """
+    Permite apenas ao usuário 'admin' zerar todas as pontuações do clube e apagar todo o histórico.
+    """
+    def post(self, request, *args, **kwargs):
+        if request.POST.get('confirmar_zerar') != 'SIM':
+            messages.error(request, "Confirmação obrigatória não marcada. Nenhuma pontuação foi apagada.")
+            return redirect('pontuacao:diretoria_historico')
+
+        deleted_count, _ = Pontuacao.objects.all().delete()
+        messages.success(
+            request,
+            f"Sistema zerado com sucesso! Todas as pontuações voltaram a zero e {deleted_count} registro(s) do histórico foram apagados."
+        )
+        return redirect('pontuacao:diretoria_historico')

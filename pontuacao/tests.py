@@ -216,3 +216,84 @@ class PontuacaoCompletaTest(TestCase):
         self.assertEqual(self.desbravador_joao.total_pontos, 65)
         # Beatriz (unidade Falcões) não foi afetada e continua com seus 100 pontos iniciais
         self.assertEqual(self.desbravador_beatriz.total_pontos, 100)
+
+    def test_punicao_rapida_padrao_e_customizada(self):
+        client = Client()
+        client.login(username='diretor', password='diretorpassword123')
+
+        # 1. Punição rápida padrão (-1 ponto)
+        res1 = client.post(reverse('pontuacao:diretoria_punicao_rapida'), {
+            'desbravador_id': str(self.desbravador_joao.id),
+            'motivo_opcao': 'Desobediência',
+            'quantidade': '1',
+        })
+        self.assertEqual(res1.status_code, 302)
+        p1 = Pontuacao.objects.filter(desbravador=self.desbravador_joao).order_by('-id').first()
+        self.assertEqual(p1.pontos, -1)
+        self.assertEqual(p1.motivo, 'Punição: (Desobediência)')
+        self.assertEqual(self.desbravador_joao.total_pontos, 49)
+
+        # 2. Punição rápida customizada (-3 pontos)
+        res2 = client.post(reverse('pontuacao:diretoria_punicao_rapida'), {
+            'desbravador_id': str(self.desbravador_beatriz.id),
+            'motivo_opcao': 'Palavrão',
+            'quantidade': '3',
+        })
+        self.assertEqual(res2.status_code, 302)
+        p2 = Pontuacao.objects.filter(desbravador=self.desbravador_beatriz).order_by('-id').first()
+        self.assertEqual(p2.pontos, -3)
+        self.assertEqual(p2.motivo, 'Punição: (Palavrão)')
+        self.assertEqual(self.desbravador_beatriz.total_pontos, 97)
+
+    def test_admin_cancelar_acoes_diretor_e_restricao(self):
+        admin_user = User.objects.create_superuser(username='admin', password='adminpassword123')
+        outro_diretor = User.objects.create_superuser(username='gabriel', password='bibi05')
+
+        # Lançamentos de dois diretores diferentes
+        Pontuacao.objects.create(desbravador=self.desbravador_joao, pontos=20, motivo="Atividade", criado_por=outro_diretor)
+        Pontuacao.objects.create(desbravador=self.desbravador_joao, pontos=-5, motivo="Punição: (Outro)", criado_por=outro_diretor)
+        # João tinha 50 (diretor), agora +20 -5 = 65
+
+        # Diretor não-admin não pode cancelar ações de outro diretor
+        client_dir = Client()
+        client_dir.login(username='diretor', password='diretorpassword123')
+        res_forbidden = client_dir.post(reverse('pontuacao:diretoria_cancelar_acoes_diretor'), {
+            'diretor_id': str(outro_diretor.id),
+        })
+        self.assertEqual(res_forbidden.status_code, 403)
+        self.assertEqual(self.desbravador_joao.total_pontos, 65)
+
+        # Usuário 'admin' cancela todas as ações de 'gabriel' (positivas e negativas)
+        client_admin = Client()
+        client_admin.login(username='admin', password='adminpassword123')
+        res_ok = client_admin.post(reverse('pontuacao:diretoria_cancelar_acoes_diretor'), {
+            'diretor_id': str(outro_diretor.id),
+        })
+        self.assertEqual(res_ok.status_code, 302)
+        self.assertEqual(Pontuacao.objects.filter(criado_por=outro_diretor).count(), 0)
+        # Lançamentos originais do usuário 'diretor' permanecem intactos
+        self.assertEqual(self.desbravador_joao.total_pontos, 50)
+        self.assertEqual(self.desbravador_beatriz.total_pontos, 100)
+
+    def test_admin_zerar_tudo_e_restricao(self):
+        User.objects.create_superuser(username='admin', password='adminpassword123')
+
+        # Diretor não-admin não pode zerar tudo
+        client_dir = Client()
+        client_dir.login(username='diretor', password='diretorpassword123')
+        res_forbidden = client_dir.post(reverse('pontuacao:diretoria_zerar_tudo'), {
+            'confirmar_zerar': 'SIM',
+        })
+        self.assertEqual(res_forbidden.status_code, 403)
+        self.assertGreater(Pontuacao.objects.count(), 0)
+
+        # Usuário 'admin' zera tudo
+        client_admin = Client()
+        client_admin.login(username='admin', password='adminpassword123')
+        res_ok = client_admin.post(reverse('pontuacao:diretoria_zerar_tudo'), {
+            'confirmar_zerar': 'SIM',
+        })
+        self.assertEqual(res_ok.status_code, 302)
+        self.assertEqual(Pontuacao.objects.count(), 0)
+        self.assertEqual(self.desbravador_joao.total_pontos, 0)
+        self.assertEqual(self.desbravador_beatriz.total_pontos, 0)

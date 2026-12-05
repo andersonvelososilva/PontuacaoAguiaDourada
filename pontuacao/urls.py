@@ -17,7 +17,10 @@ urlpatterns = [
     path('diretoria/desbravadores/', views.DiretoriaDesbravadorListView.as_view(), name='diretoria_desbravadores'),
     path('diretoria/desbravadores/<int:pk>/', views.DiretoriaDesbravadorUpdateView.as_view(), name='diretoria_desbravador_edit'),
     path('diretoria/pontuacao/', views.DiretoriaLancarPontuacaoView.as_view(), name='diretoria_pontuacao'),
+    path('diretoria/punicao-rapida/', views.DiretoriaPunicaoRapidaView.as_view(), name='diretoria_punicao_rapida'),
     path('diretoria/historico/', views.DiretoriaHistoricoGeralView.as_view(), name='diretoria_historico'),
+    path('diretoria/historico/cancelar-diretor/', views.DiretoriaCancelarAcoesDiretorView.as_view(), name='diretoria_cancelar_acoes_diretor'),
+    path('diretoria/historico/zerar-tudo/', views.DiretoriaZerarTudoView.as_view(), name='diretoria_zerar_tudo'),
     path('diretoria/ranking/', views.DiretoriaRankingView.as_view(), name='diretoria_ranking'),
     path('diretoria/configuracoes/', views.DiretoriaConfiguracoesView.as_view(), name='diretoria_configuracoes'),
 ]

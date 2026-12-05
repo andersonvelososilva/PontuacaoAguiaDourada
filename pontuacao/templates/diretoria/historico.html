@@ -18,6 +18,79 @@
         </a>
     </div>
 
+    {% if is_admin_principal %}
+        <!-- Controles Administrativos Exclusivos -->
+        <div class="card card-custom p-3 mb-4 shadow-sm border-0 border-start border-4 border-danger">
+            <div class="row g-3 align-items-end">
+                <div class="col-12 col-lg-8">
+                    <form method="POST" action="{% url 'pontuacao:diretoria_cancelar_acoes_diretor' %}" onsubmit="return confirmarCancelarDiretor();" class="row g-2 align-items-end">
+                        {% csrf_token %}
+                        <div class="col-12 col-sm-7">
+                            <label for="id_diretor_cancelar" class="form-label small fw-bold text-secondary mb-1">
+                                <i class="bi bi-arrow-counterclockwise text-danger me-1"></i> Desfazer ações de um diretor
+                            </label>
+                            <select name="diretor_id" id="id_diretor_cancelar" class="form-select" required>
+                                <option value="">-- Selecione o diretor --</option>
+                                {% for dir in diretores_com_acoes %}
+                                    <option value="{{ dir.id }}">
+                                        {{ dir.get_full_name|default:dir.username }} ({{ dir.total_acoes }} lançamento{{ dir.total_acoes|pluralize }})
+                                    </option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-12 col-sm-5">
+                            <button type="submit" class="btn btn-outline-danger fw-bold w-100" {% if not diretores_com_acoes %}disabled{% endif %} data-loading-text="Desfazendo...">
+                                <i class="bi bi-trash3 me-1"></i> Cancelar Ações do Diretor
+                            </button>
+                        </div>
+                    </form>
+                </div>
+                <div class="col-12 col-lg-4 text-lg-end">
+                    <button type="button" class="btn btn-danger fw-bold w-100" data-bs-toggle="modal" data-bs-target="#modalZerarTudo" {% if total_registros_geral == 0 %}disabled{% endif %}>
+                        <i class="bi bi-exclamation-triangle-fill me-1"></i> Zerar Tudo
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Modal de Confirmação para Zerar Tudo -->
+        <div class="modal fade" id="modalZerarTudo" tabindex="-1" aria-labelledby="modalZerarTudoLabel" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content rounded-4 border-0 shadow">
+                    <div class="modal-header border-0 pb-0">
+                        <h5 class="modal-title fw-bold text-danger" id="modalZerarTudoLabel">
+                            <i class="bi bi-exclamation-octagon-fill me-2"></i>Zerar Todas as Pontuações
+                        </h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+                    </div>
+                    <form method="POST" action="{% url 'pontuacao:diretoria_zerar_tudo' %}">
+                        {% csrf_token %}
+                        <div class="modal-body">
+                            <p class="text-dark mb-2">
+                                Esta ação apagará <strong>todo o histórico de lançamentos ({{ total_registros_geral }} registro{{ total_registros_geral|pluralize }})</strong> e fará com que a pontuação de <strong>todos os desbravadores volte para 0</strong>.
+                            </p>
+                            <p class="text-danger small fw-semibold mb-3">
+                                Esta operação não pode ser desfeita.
+                            </p>
+                            <div class="form-check p-3 bg-light rounded-3 border">
+                                <input class="form-check-input" type="checkbox" name="confirmar_zerar" value="SIM" id="chk_confirmar_zerar" required>
+                                <label class="form-check-label fw-bold text-dark small" for="chk_confirmar_zerar">
+                                    Sim, confirmo que desejo zerar todas as pontuações e apagar o histórico.
+                                </label>
+                            </div>
+                        </div>
+                        <div class="modal-footer border-0 pt-0">
+                            <button type="button" class="btn btn-outline-secondary rounded-pill px-3" data-bs-dismiss="modal">Cancelar</button>
+                            <button type="submit" class="btn btn-danger rounded-pill px-4 fw-bold" data-loading-text="Zerando...">
+                                Confirmar e Zerar Tudo
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    {% endif %}
+
     <!-- Filtros de Busca -->
     <div class="card card-custom p-3 mb-4 shadow-sm border-0">
         <form method="GET" class="row g-2 align-items-center">
@@ -153,4 +226,20 @@
         {% endif %}
     </div>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+{% if is_admin_principal %}
+<script>
+    function confirmarCancelarDiretor() {
+        const select = document.getElementById('id_diretor_cancelar');
+        if (!select || !select.value) {
+            alert('Por favor, selecione um diretor.');
+            return false;
+        }
+        const nomeDiretor = select.options[select.selectedIndex].text;
+        return confirm(`Atenção: Deseja realmente desfazer TODAS as ações (positivas e negativas) lançadas por ${nomeDiretor}? Esta operação removerá os registros do histórico e recalculará os pontos.`);
+    }
+</script>
+{% endif %}
 {% endblock %}

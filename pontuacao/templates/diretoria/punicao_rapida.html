@@ -1,0 +1,131 @@
+{% extends 'pontuacao/base_diretoria.html' %}
+{% load static %}
+
+{% block title %}Punição Rápida — Diretoria{% endblock %}
+
+{% block content %}
+<div class="container py-4 px-3" style="max-width: 680px;">
+    <div class="card card-custom p-4 shadow-sm border-0 border-top border-4 border-danger mb-4">
+        <div class="text-center mb-4">
+            <span class="fs-1 text-danger"><i class="bi bi-exclamation-octagon-fill"></i></span>
+            <h1 class="h4 fw-bold text-dark mb-1">Punição Rápida</h1>
+            <p class="text-muted small mb-0">Selecione o desbravador, toque no motivo e clique em Punir.</p>
+        </div>
+
+        <form method="POST" id="form-punicao-rapida">
+            {% csrf_token %}
+
+            <!-- 1. Selecionar Desbravador -->
+            <div class="mb-4">
+                <label for="id_desbravador_punicao" class="form-label fw-bold text-secondary">
+                    1. Desbravador
+                </label>
+                <select name="desbravador_id" id="id_desbravador_punicao" class="form-select form-select-lg fw-semibold" required>
+                    <option value="">-- Selecione o desbravador --</option>
+                    {% for d in desbravadores %}
+                        <option value="{{ d.id }}">{{ d.nome }} — {{ d.unidade.nome }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <!-- 2. Tipo de Punição (Pills clicáveis com 1 toque) -->
+            <div class="mb-4">
+                <label class="form-label fw-bold text-secondary d-block mb-2">
+                    2. Tipo de Punição
+                </label>
+                <div class="d-flex flex-wrap gap-2">
+                    {% for motivo in motivos_punicao %}
+                        <input type="radio" class="btn-check" name="motivo_opcao" id="motivo_punicao_{{ forloop.counter }}" value="{{ motivo }}" autocomplete="off" {% if forloop.first %}required{% endif %}>
+                        <label class="btn btn-outline-danger rounded-pill fw-bold py-2 px-3 flex-grow-1 flex-sm-grow-0" for="motivo_punicao_{{ forloop.counter }}">
+                            {{ motivo }}
+                        </label>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <!-- 3. Quantidade de Pontos a Remover (Padrão: 1 ponto) -->
+            <div class="mb-4 p-3 bg-light rounded-3 border">
+                <label for="id_qtd_punicao" class="form-label fw-bold text-secondary mb-2">
+                    3. Pontos a Remover <span class="text-muted fw-normal small">(padrão: 1 ponto)</span>
+                </label>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <div class="btn-group" role="group" aria-label="Atalhos de pontos">
+                        <button type="button" class="btn btn-danger fw-bold btn-qtd-rapida active" data-qtd="1">-1</button>
+                        <button type="button" class="btn btn-outline-danger fw-bold btn-qtd-rapida" data-qtd="2">-2</button>
+                        <button type="button" class="btn btn-outline-danger fw-bold btn-qtd-rapida" data-qtd="3">-3</button>
+                        <button type="button" class="btn btn-outline-danger fw-bold btn-qtd-rapida" data-qtd="5">-5</button>
+                        <button type="button" class="btn btn-outline-danger fw-bold btn-qtd-rapida" data-qtd="10">-10</button>
+                    </div>
+                    <div class="input-group" style="max-width: 140px;">
+                        <span class="input-group-text bg-danger text-white fw-bold border-danger">-</span>
+                        <input type="number" name="quantidade" id="id_qtd_punicao" class="form-control fw-bold text-center border-danger" value="1" min="1" required>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Botão Punir -->
+            <button type="submit" class="btn btn-danger btn-lg w-100 py-3 fw-bold fs-5 rounded-3 shadow-sm" data-loading-text="Aplicando punição...">
+                <i class="bi bi-exclamation-triangle-fill me-2"></i> Punir
+            </button>
+        </form>
+    </div>
+
+    <!-- Últimas Punições Registradas -->
+    <div class="card card-custom p-3 shadow-sm border-0">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <h2 class="h6 fw-bold text-dark mb-0">
+                <i class="bi bi-clock-history text-danger me-1"></i> Últimas Punições Aplicadas
+            </h2>
+            <a href="{% url 'pontuacao:diretoria_historico' %}" class="small text-decoration-none fw-semibold">Ver histórico completo</a>
+        </div>
+        {% if ultimas_punicoes %}
+            <ul class="list-group list-group-flush small">
+                {% for p in ultimas_punicoes %}
+                    <li class="list-group-item px-0 d-flex justify-content-between align-items-center gap-2">
+                        <div>
+                            <strong class="text-dark">{{ p.desbravador.nome }}</strong>
+                            <span class="text-muted d-block">{{ p.motivo }} · {{ p.data_hora|date:"d/m H:i" }}{% if p.criado_por %} por {{ p.criado_por.get_full_name|default:p.criado_por.username }}{% endif %}</span>
+                        </div>
+                        <span class="badge bg-danger-subtle text-danger border border-danger rounded-pill px-2 py-1 fw-bold">{{ p.pontos }}</span>
+                    </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <p class="text-muted small text-center my-2 mb-0">Nenhuma punição registrada até o momento.</p>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const inputQtd = document.getElementById('id_qtd_punicao');
+        const botoesQtd = document.querySelectorAll('.btn-qtd-rapida');
+
+        function atualizarDestaqueBotoes(val) {
+            botoesQtd.forEach(function (btn) {
+                if (btn.getAttribute('data-qtd') === String(val)) {
+                    btn.classList.remove('btn-outline-danger');
+                    btn.classList.add('btn-danger', 'active');
+                } else {
+                    btn.classList.remove('btn-danger', 'active');
+                    btn.classList.add('btn-outline-danger');
+                }
+            });
+        }
+
+        botoesQtd.forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                const qtd = btn.getAttribute('data-qtd');
+                inputQtd.value = qtd;
+                atualizarDestaqueBotoes(qtd);
+            });
+        });
+
+        inputQtd.addEventListener('input', function () {
+            atualizarDestaqueBotoes(inputQtd.value);
+        });
+    });
+</script>
+{% endblock %}
