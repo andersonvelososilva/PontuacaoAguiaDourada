@@ -22,5 +22,6 @@ urlpatterns = [
     path('diretoria/historico/cancelar-diretor/', views.DiretoriaCancelarAcoesDiretorView.as_view(), name='diretoria_cancelar_acoes_diretor'),
     path('diretoria/historico/zerar-tudo/', views.DiretoriaZerarTudoView.as_view(), name='diretoria_zerar_tudo'),
     path('diretoria/ranking/', views.DiretoriaRankingView.as_view(), name='diretoria_ranking'),
+    path('diretoria/ranking/exportar/', views.DiretoriaExportarRankingView.as_view(), name='diretoria_ranking_export'),
     path('diretoria/configuracoes/', views.DiretoriaConfiguracoesView.as_view(), name='diretoria_configuracoes'),
 ]

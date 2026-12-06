@@ -297,3 +297,54 @@ class PontuacaoCompletaTest(TestCase):
         self.assertEqual(Pontuacao.objects.count(), 0)
         self.assertEqual(self.desbravador_joao.total_pontos, 0)
         self.assertEqual(self.desbravador_beatriz.total_pontos, 0)
+
+    def test_ranking_diretoria_resumo_unidades_e_exportacao_csv(self):
+        # Adiciona um segundo desbravador ativo na unidade Águias com 20 pontos
+        user_lucas = User.objects.create_user(username="lucas", password="senha123")
+        desb_lucas = Desbravador.objects.create(
+            nome="Lucas Lima",
+            unidade=self.unidade_a,
+            user=user_lucas,
+            ativo=True,
+        )
+        Pontuacao.objects.create(desbravador=desb_lucas, pontos=20, motivo="Atividade", criado_por=self.diretoria_user)
+
+        # Desbravador comum não pode exportar
+        client_desb = Client()
+        client_desb.login(username='joao', password='senha123')
+        res_forbidden = client_desb.get(reverse('pontuacao:diretoria_ranking_export'))
+        self.assertEqual(res_forbidden.status_code, 403)
+
+        # Diretoria vê total e média por unidade no ranking
+        client_dir = Client()
+        client_dir.login(username='diretor', password='diretorpassword123')
+        res_ranking = client_dir.get(reverse('pontuacao:diretoria_ranking'))
+        self.assertEqual(res_ranking.status_code, 200)
+
+        resumo = {u['nome']: u for u in res_ranking.context['resumo_unidades']}
+        # Águias: João (50) + Lucas (20) = 70 pontos, 2 ativos => média 35.0 (Carlos é inativo e não conta)
+        self.assertEqual(resumo['Águias']['qtd_desbravadores'], 2)
+        self.assertEqual(resumo['Águias']['total_pontos'], 70)
+        self.assertEqual(resumo['Águias']['media_pontos'], 35.0)
+        # Falcões: Beatriz (100), 1 ativo => média 100.0
+        self.assertEqual(resumo['Falcões']['qtd_desbravadores'], 1)
+        self.assertEqual(resumo['Falcões']['total_pontos'], 100)
+        self.assertEqual(resumo['Falcões']['media_pontos'], 100.0)
+
+        # Exportação CSV individual
+        res_csv = client_dir.get(reverse('pontuacao:diretoria_ranking_export'))
+        self.assertEqual(res_csv.status_code, 200)
+        self.assertIn('text/csv', res_csv['Content-Type'])
+        csv_text = res_csv.content.decode('utf-8-sig')
+        self.assertIn('Posição;Nome;Unidade;Pontuação', csv_text)
+        self.assertIn('1º;Beatriz Santos;Falcões;100', csv_text)
+        self.assertIn('2º;João Silva;Águias;50', csv_text)
+        self.assertIn('3º;Lucas Lima;Águias;20', csv_text)
+
+        # Exportação CSV por unidade
+        res_csv_unid = client_dir.get(reverse('pontuacao:diretoria_ranking_export') + '?tipo=unidades')
+        self.assertEqual(res_csv_unid.status_code, 200)
+        csv_unid_text = res_csv_unid.content.decode('utf-8-sig')
+        self.assertIn('Posição;Unidade;Qtd. Desbravadores;Pontuação Total;Média por Desbravador', csv_unid_text)
+        self.assertIn('1º;Falcões;1;100;100,00', csv_unid_text)
+        self.assertIn('2º;Águias;2;70;35,00', csv_unid_text)

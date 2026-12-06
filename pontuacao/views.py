@@ -1,12 +1,14 @@
+import csv
 from django.shortcuts import render, redirect, get_object_or_404
 from django.db.models import Sum, Q, Count
 from django.db.models.functions import Coalesce
+from django.utils import timezone
 from django.views import View
 from django.views.generic import TemplateView, ListView, UpdateView, FormView
 from django.contrib.auth.views import LoginView, LogoutView
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.contrib.auth.models import User
-from django.http import HttpResponseForbidden
+from django.http import HttpResponse, HttpResponseForbidden
 from django.contrib import messages
 from django import forms
 from .models import Desbravador, Unidade, Pontuacao, ConfiguracaoSistema
@@ -365,9 +367,39 @@ class DiretoriaLancarPontuacaoView(DiretoriaRequiredMixin, TemplateView):
                 return self.render_to_response(context)
 
 
+def _calcular_resumo_unidades(ranking_desbravadores):
+    """Calcula pontuação total e média por desbravador ativo para cada unidade ativa."""
+    unidades_map = {
+        u.id: {
+            'id': u.id,
+            'nome': u.nome,
+            'qtd_desbravadores': 0,
+            'total_pontos': 0,
+            'media_pontos': 0.0,
+        }
+        for u in Unidade.objects.filter(ativo=True).order_by('nome')
+    }
+
+    for desb in ranking_desbravadores:
+        if desb.unidade_id in unidades_map:
+            entry = unidades_map[desb.unidade_id]
+            entry['qtd_desbravadores'] += 1
+            entry['total_pontos'] += desb.total_pontos_calc
+
+    for entry in unidades_map.values():
+        qtd = entry['qtd_desbravadores']
+        entry['media_pontos'] = round(entry['total_pontos'] / qtd, 2) if qtd > 0 else 0.0
+
+    return sorted(
+        unidades_map.values(),
+        key=lambda x: (-x['total_pontos'], -x['media_pontos'], x['nome'])
+    )
+
+
 class DiretoriaRankingView(DiretoriaRequiredMixin, ListView):
     """
-    Ranking administrativo completo (visível 100% para a diretoria, independente das regras públicas).
+    Ranking administrativo completo (visível 100% para a diretoria, independente das regras públicas),
+    incluindo resumo de pontuação total e média por unidade.
     """
     model = Desbravador
     template_name = 'diretoria/ranking.html'
@@ -377,6 +409,50 @@ class DiretoriaRankingView(DiretoriaRequiredMixin, ListView):
         return Desbravador.objects.filter(ativo=True).select_related('unidade').annotate(
             total_pontos_calc=Coalesce(Sum('pontuacoes__pontos'), 0)
         ).order_by('-total_pontos_calc', 'nome')
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        ranking_list = list(context['ranking'])
+        context['ranking'] = ranking_list
+        context['resumo_unidades'] = _calcular_resumo_unidades(ranking_list)
+        return context
+
+
+class DiretoriaExportarRankingView(DiretoriaRequiredMixin, View):
+    """
+    Exporta o ranking atual em formato CSV (compatível com Excel PT-BR)
+    contendo Posição, Nome, Unidade e Pontuação (ou resumo por Unidade).
+    """
+    def get(self, request, *args, **kwargs):
+        tipo = request.GET.get('tipo', 'individual').lower()
+        agora_local = timezone.localtime(timezone.now())
+        timestamp_str = agora_local.strftime('%Y-%m-%d_%H-%M')
+
+        ranking = list(
+            Desbravador.objects.filter(ativo=True)
+            .select_related('unidade')
+            .annotate(total_pontos_calc=Coalesce(Sum('pontuacoes__pontos'), 0))
+            .order_by('-total_pontos_calc', 'nome')
+        )
+
+        response = HttpResponse(content_type='text/csv; charset=utf-8-sig')
+        response.write('\ufeff')
+        writer = csv.writer(response, delimiter=';')
+
+        if tipo == 'unidades':
+            response['Content-Disposition'] = f'attachment; filename="ranking_unidades_{timestamp_str}.csv"'
+            writer.writerow(['Posição', 'Unidade', 'Qtd. Desbravadores', 'Pontuação Total', 'Média por Desbravador'])
+            resumo = _calcular_resumo_unidades(ranking)
+            for idx, u in enumerate(resumo, start=1):
+                media_fmt = f"{u['media_pontos']:.2f}".replace('.', ',')
+                writer.writerow([f"{idx}º", u['nome'], u['qtd_desbravadores'], u['total_pontos'], media_fmt])
+        else:
+            response['Content-Disposition'] = f'attachment; filename="ranking_desbravadores_{timestamp_str}.csv"'
+            writer.writerow(['Posição', 'Nome', 'Unidade', 'Pontuação'])
+            for idx, item in enumerate(ranking, start=1):
+                writer.writerow([f"{idx}º", item.nome, item.unidade.nome, item.total_pontos_calc])
+
+        return response
 
 
 class DiretoriaConfiguracoesView(DiretoriaRequiredMixin, UpdateView):

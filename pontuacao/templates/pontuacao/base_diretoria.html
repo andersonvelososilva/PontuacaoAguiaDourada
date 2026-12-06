@@ -191,7 +191,7 @@
                     const target = el.getAttribute('target');
                     const toggle = el.getAttribute('data-bs-toggle');
 
-                    if (!href || href.startsWith('#') || href.startsWith('javascript:') || target === '_blank' || toggle) {
+                    if (!href || href.startsWith('#') || href.startsWith('javascript:') || target === '_blank' || toggle || el.hasAttribute('download')) {
                         return;
                     }
 

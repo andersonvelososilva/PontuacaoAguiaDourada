@@ -1,4 +1,4 @@
-const CACHE_NAME = 'desbravadores-pontuacao-v1.8';
+const CACHE_NAME = 'desbravadores-pontuacao-v1.9';
 const urlsToCache = [
   '/',
   '/ranking/',
